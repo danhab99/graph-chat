@@ -4,11 +4,12 @@ import { ReactFlowProvider } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { InputModalProvider } from "@/components/InputModal";
 import { MyReactFlow } from "@/components/ReactFlow";
-import { SidebarTrigger } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/Sidebar";
 
 const AddNodeOnEdgeDrop = () => {
   return (
     <InputModalProvider>
+      <AppSidebar />
       <div className="w-screen h-screen wrapper">
         <MyReactFlow />
       </div>

@@ -23,6 +23,7 @@ import { ResponseNode } from "@/nodes/Response";
 import { Button } from "./ui/button";
 import { calculateColor } from "@/lib/color";
 import AiModelSelector from "./ui/selectors/AiModelSelector";
+import { Menu } from "lucide-react";
 import { listModels } from "@/lib/ollama";
 import { useSelectedModel } from "@/hooks/useModelState";
 import { useAsync } from "react-use";
@@ -252,7 +253,19 @@ export const MyReactFlow = () => {
         <Controls />
         <Panel>
           <div className="flex-col p-4 rounded-lg shadow-md bg-gray-50 gap-2">
-            <h4>Controls</h4>
+            <div className="flex items-center gap-2 mb-2">
+              <button
+                className="p-2 rounded hover:bg-gray-200 transition-colors"
+                onClick={() => {
+                  const trigger = document.querySelector('[data-sidebar="trigger"]') as HTMLElement;
+                  trigger?.click();
+                }}
+                title="Toggle sidebar"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <h4>Controls</h4>
+            </div>
 
             <Button
               className="text-black"
