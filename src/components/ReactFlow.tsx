@@ -1,5 +1,5 @@
 "use client";
-import React, { use, useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Background,
   ReactFlow,
@@ -22,14 +22,31 @@ import { InputNode } from "@/nodes/InputNode";
 import { ResponseNode } from "@/nodes/Response";
 import { Button } from "./ui/button";
 import { calculateColor } from "@/lib/color";
-import { Select } from "@radix-ui/react-select";
 import AiModelSelector from "./ui/selectors/AiModelSelector";
 import { listModels } from "@/lib/ollama";
 import { useSelectedModel } from "@/hooks/useModelState";
 import { useAsync } from "react-use";
 
-let id = 1;
-const getId = () => `${id++}`;
+let idCounter = 1;
+const getId = () => {
+  // Prefer secure UUIDs when available (no collisions across reloads/tabs)
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    try {
+      return crypto.randomUUID();
+    } catch {
+      // fallthrough to numeric fallback
+    }
+  }
+
+  const id = idCounter++;
+  // persist next numeric id so it survives reloads
+  try {
+    localStorage.setItem("nextId", String(idCounter));
+  } catch {
+    /* ignore */
+  }
+  return String(id);
+};
 const nodeOrigin: [number, number] = [0.5, 0];
 
 export const MyReactFlow = () => {
@@ -42,39 +59,65 @@ export const MyReactFlow = () => {
   const { screenToFlowPosition } = useReactFlow();
   const [loaded, setLoaded] = useState(false);
 
+  // Load from localStorage on mount
   useEffect(() => {
-    if (nodes.length > 0) {
-      localStorage.setItem("nodes", JSON.stringify(nodes));
-    } else if (!loaded) {
-      const s = localStorage.getItem("nodes");
-      if (s && s.length > 2) {
-        setNodes(JSON.parse(s));
-      } else {
-        setNodes([
-          {
-            id: "0",
-            type: "prompt",
-            data: { label: "Double-click to enter first prompt" },
-            position: { x: 0, y: 50 },
-            width: 300,
-            height: 200,
-            resizing: true,
-          },
-        ]);
+    const savedNodes = localStorage.getItem("nodes");
+    if (savedNodes && savedNodes.length > 2) {
+      const parsed = JSON.parse(savedNodes);
+      setNodes(parsed);
+
+      // Ensure the global id counter does not collide with loaded nodes
+      const numericIds = parsed
+        .map((n: { id?: string }) => parseInt(String(n.id ?? ""), 10))
+        .filter((n: number) => !Number.isNaN(n));
+
+      // Prefer persisted next id if available (keeps counter stable across reloads)
+      try {
+        const savedNext = localStorage.getItem("nextId");
+        if (savedNext && !Number.isNaN(parseInt(savedNext, 10))) {
+          idCounter = Math.max(idCounter, parseInt(savedNext, 10));
+        } else if (numericIds.length > 0) {
+          idCounter = Math.max(...numericIds) + 1;
+        }
+      } catch {
+        if (numericIds.length > 0) {
+          idCounter = Math.max(...numericIds) + 1;
+        }
       }
+    } else {
+      setNodes([
+        {
+          id: "0",
+          type: "prompt",
+          data: { label: "Double-click to enter first prompt" },
+          position: { x: 0, y: 50 },
+          width: 300,
+          height: 200,
+          resizing: true,
+        },
+      ]);
     }
 
-    if (edges.length > 0) {
-      localStorage.setItem("edges", JSON.stringify(edges));
-    } else if (!loaded) {
-      const s = localStorage.getItem("edges");
-      if (s && s.length > 2) {
-        setEdges(JSON.parse(s));
-      }
+    const savedEdges = localStorage.getItem("edges");
+    if (savedEdges && savedEdges.length > 2) {
+      setEdges(JSON.parse(savedEdges));
     }
 
     setLoaded(true);
-  }, [nodes, edges, loaded, setEdges, setNodes]);
+  }, [setNodes, setEdges]);
+
+  // Save to localStorage whenever nodes or edges change
+  useEffect(() => {
+    if (loaded) {
+      localStorage.setItem("nodes", JSON.stringify(nodes));
+    }
+  }, [nodes, loaded]);
+
+  useEffect(() => {
+    if (loaded) {
+      localStorage.setItem("edges", JSON.stringify(edges));
+    }
+  }, [edges, loaded]);
 
   // Handle direct connections between nodes
   const onConnect = useCallback(
@@ -94,7 +137,13 @@ export const MyReactFlow = () => {
   // Handle dropping edges to create new nodes
   const onConnectEnd: OnConnectEnd = useCallback(
     (event, connectionState) => {
+      // If the user dropped over an existing node/handle but it's not a valid connect,
+      // don't create a new node (avoids creating overlapping node + extra edge).
       if (!connectionState.isValid) {
+        if (connectionState.toNode || connectionState.toHandle) {
+          return;
+        }
+
         const nodeId = getId();
         const { clientX, clientY } =
           "changedTouches" in event ? event.changedTouches[0] : event;
@@ -106,6 +155,8 @@ export const MyReactFlow = () => {
             connectionState.fromNode.type as NodeType,
           );
         }
+
+        // Add the new node
         setNodes((nds) =>
           nds.concat([
             {
@@ -119,7 +170,6 @@ export const MyReactFlow = () => {
                   newNodeType === "prompt"
                     ? "Double-click to enter prompt"
                     : "Double-click to generate response",
-                type: newNodeType,
               },
               type: newNodeType,
               origin: nodeOrigin,
@@ -128,34 +178,43 @@ export const MyReactFlow = () => {
             },
           ]),
         );
+
+        // Create an edge from the source to the newly created node, but avoid duplicates
         if (connectionState.fromNode) {
-          // Check if this connection would create a cycle
-          if (!wouldCreateCycle(edges, connectionState.fromNode.id, nodeId)) {
-            setEdges((eds) =>
-              eds.concat({
-                id: `${connectionState.fromNode!.id}-${nodeId}`,
-                source: connectionState.fromNode!.id,
-                target: nodeId,
-              }),
-            );
-          } else {
-            console.warn("Connection would create a cycle - rejected");
-            // Remove the newly created node since we're rejecting the edge
-            setNodes((nds) => nds.filter((node) => node.id !== nodeId));
-          }
+          const fromId = connectionState.fromNode.id;
+          setEdges((eds) => {
+            // don't create duplicates
+            if (eds.some((e) => e.source === fromId && e.target === nodeId)) {
+              return eds;
+            }
+
+            // ensure new connection doesn't create a cycle using the latest edges
+            if (wouldCreateCycle(eds, fromId, nodeId)) {
+              // remove the newly created node and bail
+              setNodes((nds) => nds.filter((n) => n.id !== nodeId));
+              console.warn("Connection would create a cycle - rejected");
+              return eds;
+            }
+
+            return eds.concat({
+              id: `${fromId}-${nodeId}`,
+              source: fromId,
+              target: nodeId,
+            });
+          });
         }
       }
     },
-    [screenToFlowPosition, edges, setEdges, setNodes],
+    [screenToFlowPosition, setEdges, setNodes],
   );
 
   const models = useAsync(listModels, []);
   const [selectedModel, setSelectedModel] = useSelectedModel();
   useEffect(() => {
-    if (models.value){
+    if (models.value && models.value.length > 0) {
       setSelectedModel(models.value[0]);
     }
-  }, [models]);
+  }, [models, setSelectedModel]);
 
   return (
     <div ref={reactFlowWrapper} className="w-full h-full">
@@ -178,7 +237,7 @@ export const MyReactFlow = () => {
           setNodes((prev) => prev.filter((x) => !ids.includes(x.id)));
           setEdges((prev) =>
             prev.filter(
-              (x) => !ids.includes(x.target) || !ids.includes(x.source),
+              (x) => !ids.includes(x.target) && !ids.includes(x.source),
             ),
           );
         }}
