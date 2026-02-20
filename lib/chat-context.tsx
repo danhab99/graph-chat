@@ -27,6 +27,7 @@ type Action =
   | { type: "CREATE_CHAT"; title?: string }
   | { type: "SELECT_CHAT"; chatId: string }
   | { type: "DELETE_CHAT"; chatId: string }
+  | { type: "RENAME_CHAT"; chatId: string; title: string }
   | { type: "UPDATE_GRAPH"; chatId: string; nodes: Node[]; edges: Edge[] };
 
 const STORAGE_KEY = "dialog-graph/chats";
@@ -102,6 +103,18 @@ function chatReducer(state: ChatState, action: Action): ChatState {
       return {
         chats: updated,
         selectedChatId: remainingIds[0] ?? null,
+      };
+    }
+
+    case "RENAME_CHAT": {
+      const chat = state.chats[action.chatId];
+      if (!chat) return state;
+      return {
+        ...state,
+        chats: {
+          ...state.chats,
+          [action.chatId]: { ...chat, title: action.title },
+        },
       };
     }
 
@@ -209,6 +222,7 @@ export function useChatActions() {
       createChat: (title?: string) => dispatch({ type: "CREATE_CHAT", title }),
       selectChat: (chatId: string) => dispatch({ type: "SELECT_CHAT", chatId }),
       deleteChat: (chatId: string) => dispatch({ type: "DELETE_CHAT", chatId }),
+      renameChat: (chatId: string, title: string) => dispatch({ type: "RENAME_CHAT", chatId, title }),
       updateGraph: (chatId: string, nodes: Node[], edges: Edge[]) =>
         dispatch({ type: "UPDATE_GRAPH", chatId, nodes, edges }),
     }),
