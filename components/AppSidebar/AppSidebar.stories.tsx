@@ -1,23 +1,31 @@
-import type { Meta, StoryObj } from '@storybook/react';
-import { AppSidebar } from './AppSidebar';
+import type { Meta, StoryObj } from "@storybook/react";
+import { AppSidebar } from "./AppSidebar";
+import { ChatProvider } from "@/lib/chat-context";
+import { SelectedModelProvider } from "@/lib/model-context";
+import { SidebarProvider } from "@/components/ui/sidebar";
 
-// More on how to set up stories at:
-// https://storybook.js.org/docs/writing-stories#default-export
 const meta: Meta<typeof AppSidebar> = {
-  title: 'AppSidebar/AppSidebar',
+  title: "AppSidebar",
   component: AppSidebar,
   parameters: {
-    layout: 'centered',
+    layout: "fullscreen",
   },
-  tags: ['autodocs'],
-  args: {},
+  decorators: [
+    (Story) => (
+      <SidebarProvider>
+        <SelectedModelProvider>
+          <ChatProvider>
+            <div className="h-screen w-[320px] border-r bg-white">
+              <Story />
+            </div>
+          </ChatProvider>
+        </SelectedModelProvider>
+      </SidebarProvider>
+    ),
+  ],
 };
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Test: Story = {
-  args: {
-    // Add story args here
-  }
-};
+export const Default: Story = {};
